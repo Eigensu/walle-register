@@ -9,13 +9,16 @@ import asyncio
 import csv
 import io
 import json
+import logging
 import re
+import zipfile
 from datetime import datetime, timezone
 from typing import Any
 
 from beanie.odm.fields import PydanticObjectId
 from fastapi import APIRouter, HTTPException, Request, status
-from fastapi.responses import StreamingResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from pymongo.errors import DuplicateKeyError
 
@@ -32,6 +35,9 @@ from app.services.admin_auth import (
     issue_token,
     start_login_attempt,
 )
+from app.services.invoice import _format_date, invoice_pdf
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/admin-panel", tags=["admin-panel"])
 
@@ -284,6 +290,109 @@ async def export_players(
     return StreamingResponse(
         iter([out.getvalue()]),
         media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+# ---------- invoices ----------
+
+_INVOICE_INDEX_COLUMNS = [
+    "invoice_number", "invoice_date", "name", "email", "customer_gstin",
+    "amount_inr", "gateway", "payment_reference", "file",
+]
+
+
+def _payment_reference(payment: dict) -> str | None:
+    """The gateway's payment id, the same one the confirmation email showed as the reference."""
+    if payment.get("gateway") == "cashfree":
+        return payment.get("cashfree_payment_id")
+    return payment.get("razorpay_payment_id")
+
+
+def build_invoice_archive(payments: list[dict], players: dict) -> bytes:
+    """Zip every issued invoice as `<invoice number>.pdf`, plus an `invoices.csv` index.
+
+    Each PDF is rebuilt from the stored invoice number, date, amount and payment reference with
+    the same code the confirmation email uses, so it reads like the copy the player received.
+    Nothing is written to the database. An invoice that can't be rebuilt (its player was deleted,
+    or the PDF fails) is left out and listed in `NOT-INCLUDED.txt` instead of failing the download.
+    """
+    index: list[list[Any]] = []
+    skipped: list[str] = []
+    used: set[str] = set()
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+        for payment in payments:
+            number = str(payment["invoice_number"])
+            filename = re.sub(r"[^A-Za-z0-9._-]", "_", number) + ".pdf"
+            player = players.get(payment.get("player_id"))
+            if player is None:
+                skipped.append(f"{number}: the player record no longer exists")
+                continue
+            if filename in used:
+                skipped.append(f"{number}: another payment already has this invoice number")
+                continue
+            name = f"{player.get('first_name', '')} {player.get('last_name', '')}"
+            date = _format_date(payment["paid_at"]) if payment.get("paid_at") else None
+            reference = _payment_reference(payment)
+            try:
+                pdf = invoice_pdf(
+                    invoice_number=number,
+                    invoice_date=date,
+                    name=name,
+                    email=player.get("email"),
+                    player_id=str(player["_id"]),
+                    amount=payment["amount"] // 100,  # stored in paise
+                    payment_id=reference,
+                    buyer_gstin=player.get("gst_number") or "",
+                )
+            except Exception:
+                logger.exception("Could not rebuild invoice %s", number)
+                skipped.append(f"{number}: the PDF could not be built")
+                continue
+            used.add(filename)
+            archive.writestr(filename, pdf)
+            index.append([
+                number, date or "", name, player.get("email") or "", player.get("gst_number") or "",
+                payment["amount"] // 100, payment.get("gateway") or "razorpay", reference or "", filename,
+            ])
+
+        table = io.StringIO()
+        writer = csv.writer(table)
+        writer.writerow(_INVOICE_INDEX_COLUMNS)
+        for row in index:
+            writer.writerow([_csv_cell(v) for v in row])
+        archive.writestr("invoices.csv", table.getvalue())
+        if skipped:
+            archive.writestr("NOT-INCLUDED.txt", "These invoices are not in the zip:\n" + "\n".join(skipped) + "\n")
+    return out.getvalue()
+
+
+@router.get("/invoices/export.zip")
+async def export_invoices(admin: AdminIdentity = CurrentAdmin):
+    """Download every invoice issued so far (one PDF per paid registration) as a zip."""
+    payments = (
+        await Payment.get_motor_collection()
+        .find({"status": PaymentStatus.CAPTURED.value, "invoice_number": {"$exists": True, "$nin": [None, ""]}})
+        .sort("invoice_number", 1)
+        .to_list(None)
+    )
+    if not payments:
+        raise HTTPException(status_code=404, detail="No invoices have been issued yet.")
+    docs = (
+        await Player.get_motor_collection()
+        .find(
+            {"_id": {"$in": list({p["player_id"] for p in payments})}},
+            {"first_name": 1, "last_name": 1, "email": 1, "gst_number": 1},
+        )
+        .to_list(None)
+    )
+    # Building PDFs is CPU-bound, so keep it off the event loop.
+    archive = await run_in_threadpool(build_invoice_archive, payments, {d["_id"]: d for d in docs})
+    filename = f"invoices-{datetime.now().strftime('%Y-%m-%d')}.zip"
+    return Response(
+        content=archive,
+        media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 

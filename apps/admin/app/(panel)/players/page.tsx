@@ -1,8 +1,8 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Download, Search, X } from "lucide-react"
-import { downloadPlayersCsv, getPlayer, listPlayers, type PlayerDetail, type PlayerRow } from "@/lib/api"
+import { Download, FileText, Search, X } from "lucide-react"
+import { downloadInvoicesZip, downloadPlayersCsv, getPlayer, listPlayers, type PlayerDetail, type PlayerRow } from "@/lib/api"
 import { formatAmount, formatDateTime, humanize } from "@/lib/utils"
 import { useSession } from "@/components/session"
 import { Badge, Button, Card, ErrorBox, Input, Spinner } from "@/components/ui"
@@ -20,6 +20,7 @@ export default function PlayersPage() {
   const [statusFilter, setStatusFilter] = useState("")
   const [error, setError] = useState("")
   const [exporting, setExporting] = useState(false)
+  const [exportingInvoices, setExportingInvoices] = useState(false)
   const [openId, setOpenId] = useState<string | null>(null)
 
   // Debounce the search box so typing doesn't fire a request per keystroke.
@@ -63,6 +64,18 @@ export default function PlayersPage() {
     }
   }
 
+  async function exportInvoices() {
+    setExportingInvoices(true)
+    try {
+      await downloadInvoicesZip()
+      setError("")
+    } catch (err) {
+      setError(handleError(err))
+    } finally {
+      setExportingInvoices(false)
+    }
+  }
+
   const from = total === 0 ? 0 : (page - 1) * LIMIT + 1
   const to = Math.min(page * LIMIT, total)
 
@@ -73,10 +86,17 @@ export default function PlayersPage() {
           <h1 className="text-2xl font-bold">Players</h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Everyone who has registered, newest first.</p>
         </div>
-        <Button onClick={exportCsv} loading={exporting} disabled={total === 0}>
-          {!exporting && <Download className="size-4" />}
-          Export CSV
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {/* Not tied to the search or status filter: it always holds every invoice issued. */}
+          <Button variant="outline" onClick={exportInvoices} loading={exportingInvoices}>
+            {!exportingInvoices && <FileText className="size-4" />}
+            Download invoices (.zip)
+          </Button>
+          <Button onClick={exportCsv} loading={exporting} disabled={total === 0}>
+            {!exporting && <Download className="size-4" />}
+            Export CSV
+          </Button>
+        </div>
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row">
