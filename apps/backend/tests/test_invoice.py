@@ -53,9 +53,9 @@ def test_invoice_omits_blank_gstin_and_address():
     assert "None" not in html and "undefined" not in html
 
 
-def test_format_date_converts_utc_to_ist():
+def testformat_invoice_date_converts_utc_to_ist():
     # 19:00 UTC on 19 Nov is 00:30 IST on 20 Nov
-    assert invoice._format_date(datetime(2026, 11, 19, 19, 0)) == "20 Nov 2026"
+    assert invoice.format_invoice_date(datetime(2026, 11, 19, 19, 0)) == "20 Nov 2026"
 
 
 def _fake_collection(stored):

@@ -11,6 +11,11 @@ What it does:
 - **Players**: search, filter by status, paginate, export CSV, and open any player to see every
   field they registered with plus their payment attempts. Fields are shown generically, so a new
   event's form can add fields without changing this app.
+- **Invoices**: *Download invoices (.zip)* on the Players page gives one PDF per paid registration
+  (`INV-000123.pdf`) plus an `invoices.csv` index. The PDFs are rebuilt from the stored invoice
+  number, date, amount and payment reference, so they can differ from the emailed copy if the
+  player's details or the server's organiser/GST settings changed since (the zip's `README.txt`
+  says so). It always includes every invoice, whatever the search or status filter.
 - **Admins**: list everyone who can sign in, add admins, remove them.
 
 ## Run it

@@ -381,9 +381,9 @@ async def send_success_email(
         attachments = []
         if invoice_number:
             try:
-                from app.services.invoice import build_invoice_pdf
+                from app.services.invoice import invoice_pdf
 
-                pdf = build_invoice_pdf(
+                pdf = invoice_pdf(
                     invoice_number=invoice_number,
                     invoice_date=invoice_date,
                     name=name,
@@ -391,14 +391,7 @@ async def send_success_email(
                     player_id=player_id,
                     amount=amount,
                     payment_id=payment_id,
-                    organiser=settings.organiser_name,
-                    address_lines=[l.strip() for l in (settings.organiser_address or "").split("|") if l.strip()],
-                    gstin=(settings.organiser_gstin or "").strip(),
-                    event_name=settings.event_name,
-                    event_label=f"{settings.event_short_name} {settings.event_season}",
                     buyer_gstin=buyer_gstin,
-                    gst_rate=settings.gst_rate_percent,
-                    sac_code=(settings.sac_code or "").strip(),
                 )
                 attachments.append(
                     UploadFile(filename=f"{invoice_number}.pdf", file=BytesIO(pdf))

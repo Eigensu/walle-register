@@ -138,18 +138,25 @@ export const listPlayers = (q: PlayerQuery) =>
 
 export const getPlayer = (id: string) => json<PlayerDetail>(`/players/${encodeURIComponent(id)}`)
 
-export async function downloadPlayersCsv(q: Omit<PlayerQuery, "page" | "limit">) {
-  const res = await call(`/players/export.csv${queryString(q)}`)
-  const blob = await res.blob()
+async function saveDownload(path: string, filename: string) {
+  const blob = await (await call(path)).blob()
   const url = URL.createObjectURL(blob)
   const a = document.createElement("a")
   a.href = url
-  a.download = `players-${new Date().toISOString().slice(0, 10)}.csv`
+  a.download = filename
   document.body.appendChild(a)
   a.click()
   a.remove()
   URL.revokeObjectURL(url)
 }
+
+const today = () => new Date().toISOString().slice(0, 10)
+
+export const downloadPlayersCsv = (q: Omit<PlayerQuery, "page" | "limit">) =>
+  saveDownload(`/players/export.csv${queryString(q)}`, `players-${today()}.csv`)
+
+// Every invoice issued so far, one PDF per paid registration, plus an invoices.csv index.
+export const downloadInvoicesZip = () => saveDownload("/invoices/export.zip", `invoices-${today()}.zip`)
 
 export const listAdmins = () => json<{ admins: AdminUser[] }>("/admins")
 

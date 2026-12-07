@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from pymongo import ReturnDocument
 
+from app.core.config import get_settings
 from app.models.payment import Payment, ist_now
 
 _COUNTER_ID = "invoice"
@@ -33,7 +34,7 @@ async def ensure_invoice(payment: Payment) -> tuple[str, str]:
     (IST), stored on the payment so a re-send shows the same values.
     """
     if payment.invoice_number and payment.paid_at:
-        return payment.invoice_number, _format_date(payment.paid_at)
+        return payment.invoice_number, format_invoice_date(payment.paid_at)
 
     collection = Payment.get_motor_collection()
     # Win the right to number this payment *before* touching the counter, so a lost race
@@ -68,12 +69,12 @@ async def ensure_invoice(payment: Payment) -> tuple[str, str]:
         if fresh and fresh.get("invoice_number") and fresh.get("paid_at"):
             payment.invoice_number = fresh["invoice_number"]
             payment.paid_at = fresh["paid_at"]
-            return payment.invoice_number, _format_date(payment.paid_at)
+            return payment.invoice_number, format_invoice_date(payment.paid_at)
         await asyncio.sleep(_WAIT_DELAY)
     raise RuntimeError(f"Invoice number not assigned for payment {payment.id}")
 
 
-def _format_date(value) -> str:
+def format_invoice_date(value) -> str:
     """Format as e.g. '20 Nov 2026' in IST. Mongo returns naive datetimes in UTC."""
     from zoneinfo import ZoneInfo
 
@@ -197,3 +198,39 @@ def build_invoice_pdf(
     ]
     doc.build(story)
     return buf.getvalue()
+
+
+def invoice_pdf(
+    *,
+    invoice_number: str,
+    invoice_date: str | None,
+    name: str,
+    email: str | None,
+    player_id: str,
+    amount: int,
+    payment_id: str | None,
+    buyer_gstin: str = "",
+) -> bytes:
+    """The invoice PDF with this deployment's organiser and event details filled in.
+
+    The confirmation email attaches this, and the admin panel's invoice download rebuilds it with
+    the same call, so a re-issued copy reads exactly like the one the player was sent.
+    """
+    settings = get_settings()
+    return build_invoice_pdf(
+        invoice_number=invoice_number,
+        invoice_date=invoice_date,
+        name=name,
+        email=email,
+        player_id=player_id,
+        amount=amount,
+        payment_id=payment_id,
+        organiser=settings.organiser_name,
+        address_lines=[l.strip() for l in (settings.organiser_address or "").split("|") if l.strip()],
+        gstin=(settings.organiser_gstin or "").strip(),
+        event_name=settings.event_name,
+        event_label=f"{settings.event_short_name} {settings.event_season}",
+        buyer_gstin=buyer_gstin,
+        gst_rate=settings.gst_rate_percent,
+        sac_code=(settings.sac_code or "").strip(),
+    )
