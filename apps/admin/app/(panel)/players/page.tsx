@@ -90,7 +90,7 @@ export default function PlayersPage() {
           {/* Not tied to the search or status filter: it always holds every invoice issued. */}
           <Button variant="outline" onClick={exportInvoices} loading={exportingInvoices}>
             {!exportingInvoices && <FileText className="size-4" />}
-            Download invoices (.zip)
+            {exportingInvoices ? "Preparing invoices…" : "Download invoices (.zip)"}
           </Button>
           <Button onClick={exportCsv} loading={exporting} disabled={total === 0}>
             {!exporting && <Download className="size-4" />}
