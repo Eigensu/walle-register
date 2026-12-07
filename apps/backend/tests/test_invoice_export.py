@@ -184,6 +184,9 @@ def test_download_returns_a_zip_of_captured_invoices_only(client, signed_in):
 
     assert res.status_code == 200 and res.headers["content-type"] == "application/zip"
     assert res.headers["content-disposition"].startswith('attachment; filename="invoices-')
+    # Streamed like the players CSV (no fixed length), and proxies are asked not to re-encode it.
+    assert "content-length" not in res.headers
+    assert "no-transform" in res.headers["cache-control"]
     assert zipfile.ZipFile(io.BytesIO(res.content)).namelist() == ["INV-000001.pdf", "invoices.csv", "README.txt"]
     flt = queries[0][0]
     assert flt["status"] == "CAPTURED" and None in flt["invoice_number"]["$nin"] and "" in flt["invoice_number"]["$nin"]

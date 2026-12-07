@@ -139,7 +139,14 @@ export const listPlayers = (q: PlayerQuery) =>
 export const getPlayer = (id: string) => json<PlayerDetail>(`/players/${encodeURIComponent(id)}`)
 
 async function saveDownload(path: string, filename: string) {
-  const blob = await (await call(path)).blob()
+  const res = await call(path)
+  let blob: Blob
+  try {
+    blob = await res.blob()
+  } catch {
+    // The server answered but the file broke off on the way (the browser only says "Failed to fetch").
+    throw new Error("The download was cut off before it finished. Please try again.")
+  }
   const url = URL.createObjectURL(blob)
   const a = document.createElement("a")
   a.href = url
@@ -147,7 +154,8 @@ async function saveDownload(path: string, filename: string) {
   document.body.appendChild(a)
   a.click()
   a.remove()
-  URL.revokeObjectURL(url)
+  // Revoking straight away can cancel the save in some browsers.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
 const today = () => new Date().toISOString().slice(0, 10)

@@ -18,7 +18,7 @@ from typing import Any
 from beanie.odm.fields import PydanticObjectId
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from pymongo.errors import DuplicateKeyError
 
@@ -296,6 +296,8 @@ async def export_players(
 
 # ---------- invoices ----------
 
+_ZIP_CHUNK = 64 * 1024
+
 _INVOICE_INDEX_COLUMNS = [
     "invoice_number", "invoice_date", "name", "email", "customer_gstin",
     "amount_inr", "gateway", "payment_reference", "file",
@@ -401,10 +403,17 @@ async def export_invoices(admin: AdminIdentity = CurrentAdmin):
     # Building PDFs is CPU-bound, so keep it off the event loop.
     archive = await run_in_threadpool(build_invoice_archive, payments, {d["_id"]: d for d in docs})
     filename = f"invoices-{datetime.now().strftime('%Y-%m-%d')}.zip"
-    return Response(
-        content=archive,
+    # Sent as a stream with no Content-Length, the same way as the players CSV, which downloads fine
+    # through the admin site's proxy. Sent in one piece with a Content-Length, the zip reached the
+    # browser broken ("Failed to fetch" while reading the body). no-transform asks proxies not to
+    # re-encode the bytes.
+    return StreamingResponse(
+        (archive[i : i + _ZIP_CHUNK] for i in range(0, len(archive), _ZIP_CHUNK)),
         media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store, no-transform",
+        },
     )
 
 
