@@ -35,7 +35,7 @@ from app.services.admin_auth import (
     issue_token,
     start_login_attempt,
 )
-from app.services.invoice import _format_date, invoice_pdf
+from app.services.invoice import format_invoice_date, invoice_pdf
 
 logger = logging.getLogger(__name__)
 
@@ -309,13 +309,22 @@ def _payment_reference(payment: dict) -> str | None:
     return payment.get("razorpay_payment_id")
 
 
+_ARCHIVE_README = """These invoices were rebuilt from the records stored today, not copied from the emails.
+
+The invoice number, date, amount and payment reference are exactly as issued. The buyer's name,
+email and GSTIN come from the player's record now, and the organiser name, address, GSTIN, GST rate
+and SAC code from the server's settings now. If any of those changed after an invoice was emailed,
+the PDF here can differ from the copy the player received. invoices.csv lists what each PDF used.
+"""
+
+
 def build_invoice_archive(payments: list[dict], players: dict) -> bytes:
     """Zip every issued invoice as `<invoice number>.pdf`, plus an `invoices.csv` index.
 
     Each PDF is rebuilt from the stored invoice number, date, amount and payment reference with
-    the same code the confirmation email uses, so it reads like the copy the player received.
-    Nothing is written to the database. An invoice that can't be rebuilt (its player was deleted,
-    or the PDF fails) is left out and listed in `NOT-INCLUDED.txt` instead of failing the download.
+    the same code the confirmation email uses. Nothing is written to the database. An invoice that
+    can't be rebuilt (its player was deleted, the record is malformed, or the PDF fails) is left out
+    and listed in `NOT-INCLUDED.txt` instead of failing the download.
     """
     index: list[list[Any]] = []
     skipped: list[str] = []
@@ -330,19 +339,20 @@ def build_invoice_archive(payments: list[dict], players: dict) -> bytes:
                 skipped.append(f"{number}: the player record no longer exists")
                 continue
             if filename in used:
-                skipped.append(f"{number}: another payment already has this invoice number")
+                skipped.append(f"{number}: another invoice would be saved under the same file name ({filename})")
                 continue
             name = f"{player.get('first_name', '')} {player.get('last_name', '')}"
-            date = _format_date(payment["paid_at"]) if payment.get("paid_at") else None
-            reference = _payment_reference(payment)
             try:
+                amount = payment["amount"] // 100  # stored in paise
+                date = format_invoice_date(payment["paid_at"]) if payment.get("paid_at") else None
+                reference = _payment_reference(payment)
                 pdf = invoice_pdf(
                     invoice_number=number,
                     invoice_date=date,
                     name=name,
                     email=player.get("email"),
                     player_id=str(player["_id"]),
-                    amount=payment["amount"] // 100,  # stored in paise
+                    amount=amount,
                     payment_id=reference,
                     buyer_gstin=player.get("gst_number") or "",
                 )
@@ -354,7 +364,7 @@ def build_invoice_archive(payments: list[dict], players: dict) -> bytes:
             archive.writestr(filename, pdf)
             index.append([
                 number, date or "", name, player.get("email") or "", player.get("gst_number") or "",
-                payment["amount"] // 100, payment.get("gateway") or "razorpay", reference or "", filename,
+                amount, payment.get("gateway") or "razorpay", reference or "", filename,
             ])
 
         table = io.StringIO()
@@ -363,6 +373,7 @@ def build_invoice_archive(payments: list[dict], players: dict) -> bytes:
         for row in index:
             writer.writerow([_csv_cell(v) for v in row])
         archive.writestr("invoices.csv", table.getvalue())
+        archive.writestr("README.txt", _ARCHIVE_README)
         if skipped:
             archive.writestr("NOT-INCLUDED.txt", "These invoices are not in the zip:\n" + "\n".join(skipped) + "\n")
     return out.getvalue()
@@ -382,7 +393,7 @@ async def export_invoices(admin: AdminIdentity = CurrentAdmin):
     docs = (
         await Player.get_motor_collection()
         .find(
-            {"_id": {"$in": list({p["player_id"] for p in payments})}},
+            {"_id": {"$in": list({p["player_id"] for p in payments if p.get("player_id")})}},
             {"first_name": 1, "last_name": 1, "email": 1, "gst_number": 1},
         )
         .to_list(None)

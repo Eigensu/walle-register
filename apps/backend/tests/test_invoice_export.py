@@ -39,7 +39,7 @@ def test_archive_holds_one_pdf_per_invoice_and_an_index():
     ]
     zf, rows = _read(admin_panel.build_invoice_archive(payments, players))
 
-    assert sorted(zf.namelist()) == ["INV-000001.pdf", "INV-000002.pdf", "invoices.csv"]
+    assert sorted(zf.namelist()) == ["INV-000001.pdf", "INV-000002.pdf", "README.txt", "invoices.csv"]
     assert all(zf.read(n).startswith(b"%PDF-") for n in ("INV-000001.pdf", "INV-000002.pdf"))
     assert rows[0] == {
         "invoice_number": "INV-000001", "invoice_date": "20 Nov 2026", "name": "Asha Rao", "email": "asha@example.com",
@@ -92,10 +92,37 @@ def test_duplicate_invoice_numbers_never_overwrite_each_other():
     assert "INV-000001" in zf.read("NOT-INCLUDED.txt").decode()
 
 
+def test_a_malformed_payment_is_listed_and_does_not_break_the_download():
+    players = {"p1": _player("p1"), "p2": _player("p2")}
+    broken = _payment("INV-000002", "p2")
+    del broken["amount"]
+    payments = [_payment("INV-000001", "p1"), broken, {"invoice_number": "INV-000003"}]  # last has no player_id
+    zf, rows = _read(admin_panel.build_invoice_archive(payments, players))
+    assert [r["invoice_number"] for r in rows] == ["INV-000001"]
+    note = zf.read("NOT-INCLUDED.txt").decode()
+    assert "INV-000002" in note and "INV-000003" in note
+
+
+def test_names_that_clash_after_cleaning_are_reported_as_a_file_name_clash():
+    players = {"p1": _player("p1"), "p2": _player("p2")}
+    zf, rows = _read(admin_panel.build_invoice_archive(
+        [_payment("INV/1", "p1"), _payment("INV_1", "p2")], players
+    ))
+    assert len(rows) == 1
+    note = zf.read("NOT-INCLUDED.txt").decode()
+    assert "INV_1" in note and "file name" in note and "invoice number" not in note
+
+
+def test_readme_says_these_are_rebuilt_copies():
+    zf, _ = _read(admin_panel.build_invoice_archive([_payment("INV-000001", "p1")], {"p1": _player("p1")}))
+    readme = zf.read("README.txt").decode()
+    assert "rebuilt" in readme and "can differ" in readme
+
+
 def test_filenames_and_cells_are_safe():
     players = {"p1": _player("p1", first_name="=HYPERLINK(\"http://x\")")}
     zf, rows = _read(admin_panel.build_invoice_archive([_payment("../../evil", "p1")], players))
-    assert sorted(zf.namelist()) == [".._.._evil.pdf", "invoices.csv"]  # no path separators survive
+    assert sorted(zf.namelist()) == [".._.._evil.pdf", "README.txt", "invoices.csv"]  # no path separators survive
     assert rows[0]["name"].startswith("'=")  # can't run as a formula when the index is opened in Excel/Sheets
 
 
@@ -157,6 +184,6 @@ def test_download_returns_a_zip_of_captured_invoices_only(client, signed_in):
 
     assert res.status_code == 200 and res.headers["content-type"] == "application/zip"
     assert res.headers["content-disposition"].startswith('attachment; filename="invoices-')
-    assert zipfile.ZipFile(io.BytesIO(res.content)).namelist() == ["INV-000001.pdf", "invoices.csv"]
+    assert zipfile.ZipFile(io.BytesIO(res.content)).namelist() == ["INV-000001.pdf", "invoices.csv", "README.txt"]
     flt = queries[0][0]
     assert flt["status"] == "CAPTURED" and None in flt["invoice_number"]["$nin"] and "" in flt["invoice_number"]["$nin"]
