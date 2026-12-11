@@ -42,4 +42,5 @@ export const sponsors: Sponsor[] = [
   roleSponsor("match-officials-partner", "Match Official Partner", "Silber"),
   roleSponsor("powerplay-partner", "Powerplay Partner", "PM Bullion"),
   roleSponsor("innings-partner", "Innings Partner", "Mitani Sky"),
+  roleSponsor("insurance-partner", "Insurance Partner", "SUN Insurance Consultancy"),
 ]
