@@ -30,6 +30,7 @@ export const sponsors: Sponsor[] = [
   roleSponsor("boundary-partner", "Boundary Partner", "AJPL"),
   roleSponsor("youtube-partner", "YouTube Partner", "Silver India Heritage"),
   roleSponsor("media-partner", "Media Partner", "JewelBuzz"),
+  roleSponsor("travel-partner", "Travel Partner", "Travel House"),
   roleSponsor("hydration-partner", "Water Partner", "Richezza"),
   roleSponsor("toss-ka-boss", "Toss Ka Boss", "Antraa"),
   roleSponsor("cap-partner", "Cap Partner", "Silbells"),
