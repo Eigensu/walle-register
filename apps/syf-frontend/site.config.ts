@@ -79,7 +79,7 @@ export const site: SiteConfig = {
     registration: {
       href: "/register",
       opensAt: field("2026-11-24T00:00:00+05:30", true),
-      closesAt: field("2026-12-20T23:59:00+05:30", false, "Draft: deadline not decided"),
+      closesAt: field("2027-01-10T23:59:00+05:30", true),
       fee: registrationFee,
       cap: field<number | null>(null, false, "Player cap not decided"),
       waitlist: false,
