@@ -84,7 +84,7 @@ export default function RefundPolicyPage() {
                   <strong>Tournament Postponement or Cancellation:</strong> If NSPL Season 2 is cancelled by the committee due to unforeseen administrative or force majeure circumstances, all verified registrants will receive a full 100% refund.
                 </li>
                 <li>
-                  <strong>Withdrawal Prior to Registration Deadline:</strong> If a player formally withdraws their registration in writing prior to the announced registration deadline (early December 2026), a refund will be issued subject to deduction of applicable bank/gateway processing charges (~2.5%).
+                  <strong>Withdrawal Prior to Registration Deadline:</strong> If a player formally withdraws their registration in writing prior to the announced registration deadline (10 January 2027), a refund will be issued subject to deduction of applicable bank/gateway processing charges (~2.5%).
                 </li>
                 <li>
                   <strong>Unselected Auction Players:</strong> In the event that tournament rules stipulate a refund for verified registered players who remain unsold/unassigned after the official player auction, such fee portions will be refunded per committee notification.
